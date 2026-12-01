@@ -41,6 +41,7 @@ terraform destroy   # when done, to avoid costs
 - [ ] Step 4: Jenkins
 - [ ] Step 5: Sync secrets to SSM
 - [ ] Step 6: Outputs
+- [ ] Step 7: Remote state (S3 backend)
 
 ## Lessons Learned
 
