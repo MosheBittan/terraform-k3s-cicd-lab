@@ -1,0 +1,36 @@
+# Local .terraform directories (Providers binaries - כבד ומיותר ב-Git)
+**/.terraform/*
+
+# .tfstate files (מכילים מידע רגיש על התשתית ולעיתים סודות)
+*.tfstate
+*.tfstate.*
+
+# Crash log files
+crash.log
+crash.*.log
+
+# Exclude all .tfvars files (מכילים לרוב ערכים רגישים או ספציפיים לסביבה)
+*.tfvars
+*.tfvars.json
+
+# Ignore override files
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Ignore CLI configuration files
+.terraformrc
+terraform.rc
+
+# SSH Keys & Certificates (הגנה נוספת למקרה שמפתח הועתק בטעות לתיקייה)
+*.pem
+*.key
+*.pub
+id_rsa*
+id_ed25519*
+
+# My NOTES
+NOTES.md
+*.zip
+*.bck
