@@ -7,24 +7,56 @@ Kubernetes cluster (k3s), and deploys Jenkins and ArgoCD on top of it.
 - EC2 (m7i-flex.large, Amazon Linux 2023), 20GB root volume
 - Security Group: SSH + NodePort range, restricted to my public IP only
 - IAM instance profile: least-privilege `ssm:PutParameter` on a single parameter
-- Bootstrapped with `user_data.sh` (k3s + Helm)
+- Bootstrapped with `user_data.sh` (k3s + Helm + ArgoCD)
+
+## Prerequisites
+- Terraform >= 1.5 and AWS CLI configured with valid credentials
+- An SSH key pair at `~/.ssh/my-ec2-key`:
+```bash
+  ssh-keygen -t ed25519 -f ~/.ssh/my-ec2-key -N ""
+```
 
 ## Usage
+```bash
 terraform init
 terraform apply
 ssh -i ~/.ssh/my-ec2-key ec2-user@<public_ip>
 cloud-init status --wait
 terraform destroy   # when done, to avoid costs
+```
+
+## Access
+- **ArgoCD UI:** `https://<public_ip>:30443` (self-signed certificate)
+- **User:** `admin`
+- **Initial password** (run on the instance):
+```bash
+  kubectl -n argocd get secret argocd-initial-admin-secret \
+    -o jsonpath="{.data.password}" | base64 -d; echo
+```
 
 ## Progress
 - [x] Step 1: EC2 + k3s
 - [x] Step 2: Helm
-- [ ] Step 3: ArgoCD
+- [x] Step 3: ArgoCD
 - [ ] Step 4: Jenkins
 - [ ] Step 5: Sync secrets to SSM
 - [ ] Step 6: Outputs
 
 ## Lessons Learned
+
+### Step 1: EC2 + k3s
+- **Problem:** `user_data` script did not run at all.
+- **Cause:** an empty line before `#!/bin/bash`. cloud-init detects the script type
+  by the first bytes of the file.
+- **Fix:** the shebang must be on the very first line.
+- **Takeaway:** with `set -e`, any failing command (like an invalid `usermod`)
+  silently stops the rest of the script. Always check `/var/log/cloud-init-output.log`.
+
+- **Problem:** `t3.medium` was rejected with `InvalidParameterCombination`.
+- **Cause:** the account is on the AWS Free Tier plan, which allows only eligible instance types.
+- **Fix:** listed eligible types with `aws ec2 describe-instance-types --filters Name=free-tier-eligible,Values=true`
+  and chose `m7i-flex.large` (8GB RAM, x86_64 to match the AMI).
+- **Takeaway:** k3s alone uses ~1.6GB RAM; size the instance for the full stack.
 
 ### Step 2: Helm
 - **Problem:** `helm list` failed with `localhost:8080 connection refused`.
@@ -32,3 +64,16 @@ terraform destroy   # when done, to avoid costs
 - **Fix:** `export KUBECONFIG` inside the script, plus `/etc/profile.d/k3s.sh` for login shells.
 - **Takeaway:** each part of a pipeline runs in a subshell, so `export`
   inside a pipe is lost. A child process can't change its parent's environment.
+
+### Step 3: ArgoCD
+- **Problem:** the first chart I found was published by a personal GitHub account.
+- **Cause:** not every Helm chart on the internet is official.
+- **Fix:** switched to the official chart `oci://ghcr.io/argoproj/argo-helm/argo-cd`
+  with a pinned `--version`.
+- **Takeaway:** Helm charts are part of the supply chain; verify the publisher before installing.
+
+- **Problem:** `helm install` could run before the cluster was ready.
+- **Fix:** wait for the API (`timeout` + `until` loop), then `kubectl wait --for=condition=Ready node`,
+  and only then `helm install ... --wait`.
+- **Takeaway:** in automation, order matters and every wait needs a timeout,
+  so failures are loud instead of hanging forever.
