@@ -2,7 +2,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.0" # Stay on 5.x; 6.x currently breaks on S3 bucket tag reads
+      version = "~> 6.0" 
     }
   }
 }
