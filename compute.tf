@@ -7,7 +7,9 @@ resource "aws_instance" "builder" {
   user_data_replace_on_change = true
   iam_instance_profile        = aws_iam_instance_profile.jenkins_ec2_ssm.name
 
-  user_data = file("${path.module}/user_data.sh")
+  user_data = templatefile("${path.module}/user_data.sh", {
+    jenkins_values = file("${path.module}/jenkins-values.yaml")
+  })
 
   root_block_device {
     volume_size = 20
