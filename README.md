@@ -7,7 +7,8 @@ Kubernetes cluster (k3s), and deploys Jenkins and ArgoCD on top of it.
 - EC2 (m7i-flex.large, Amazon Linux 2023), 20GB root volume
 - Security Group: SSH + NodePort range, restricted to my public IP only
 - IAM instance profile: least-privilege `ssm:PutParameter` on a single parameter
-- Bootstrapped with `user_data.sh` (k3s + Helm + ArgoCD)
+- Bootstrapped with `user_data.sh` (k3s + Helm + ArgoCD + Jenkins)
+- Jenkins configured as code: `jenkins-values.yaml` (JCasC + Job DSL), injected via Terraform `templatefile()`
 
 ## Prerequisites
 - Terraform >= 1.5 and AWS CLI configured with valid credentials
@@ -26,13 +27,26 @@ terraform destroy   # when done, to avoid costs
 ```
 
 ## Access
-- **ArgoCD UI:** `https://<public_ip>:30443` (self-signed certificate)
+
+### ArgoCD
+- **URL:** `https://<public_ip>:30443` (self-signed certificate)
 - **User:** `admin`
-- **Initial password** (run on the instance):
+- **Password** (run on the instance):
 ```bash
   kubectl -n argocd get secret argocd-initial-admin-secret \
     -o jsonpath="{.data.password}" | base64 -d; echo
 ```
+
+### Jenkins
+- **URL:** `http://<public_ip>:30081`
+- **User:** `admin`
+- **Password** (run on the instance):
+```bash
+  kubectl -n jenkins get secret jenkins \
+    -o jsonpath="{.data.jenkins-admin-password}" | base64 -d; echo
+```
+- **Pipeline job:** `hello-app`, created by JCasC from
+  [hello-app](https://github.com/MosheBittan/hello-app)
 
 ## Progress
 - [x] Step 1: EC2 + k3s
@@ -79,13 +93,16 @@ terraform destroy   # when done, to avoid costs
 - **Takeaway:** in automation, order matters and every wait needs a timeout,
   so failures are loud instead of hanging forever.
 
-### Jenkins
-- **URL:** `http://<public_ip>:30081`
-- **User:** `admin`
-- **Password** (run on the instance):
-```bash
-  kubectl -n jenkins get secret jenkins \
-    -o jsonpath="{.data.jenkins-admin-password}" | base64 -d; echo
-```
-- **Pipeline job:** `hello-app`, created by JCasC from
-  [hello-app](https://github.com/MosheBittan/hello-app)
+### Step 4: Jenkins
+- **Problem:** `helm install -f jenkins-values.yaml` failed with `no such file or directory`.
+- **Cause:** the values file exists on my machine, but `user_data` runs on the EC2 instance.
+- **Fix:** Terraform `templatefile()` embeds the file content into `user_data`,
+  and a quoted heredoc (`<<'EOF'`) writes it to `/tmp/jenkins-values.yaml` on boot.
+- **Takeaway:** always ask *where* a command runs and *which files exist there*.
+
+- **Problem:** `helm upgrade` worked in the lab but would fail on a fresh instance.
+- **Fix:** `helm upgrade --install --create-namespace` is idempotent: it installs or upgrades.
+
+- **Problem:** could not find `initialAdminPassword` in the Jenkins pod.
+- **Cause:** the Helm chart skips the setup wizard and stores the admin password in a Kubernetes Secret.
+- **Takeaway:** Secrets are base64-encoded, not encrypted. Access to them must be restricted (RBAC).
