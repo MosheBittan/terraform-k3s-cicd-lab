@@ -1,0 +1,26 @@
+controller:
+  serviceType: NodePort
+  nodePort: 30081
+  additionalPlugins:
+    - job-dsl
+  JCasC:
+    configScripts:
+      welcome: |
+        jenkins:
+          systemMessage: "Deployed by Terraform + Helm"
+      jobs: |
+        jobs:
+          - script: >
+              pipelineJob('hello-app') {
+                definition {
+                  cpsScm {
+                    scm {
+                      git {
+                        remote { url('https://github.com/moshebittan/hello-app.git') }
+                        branch('*/main')
+                      }
+                    }
+                    scriptPath('Jenkinsfile')
+                  }
+                }
+              }

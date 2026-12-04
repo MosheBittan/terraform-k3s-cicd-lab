@@ -17,9 +17,8 @@
 
   helm repo add jenkinsci https://charts.jenkins.io
   helm repo update
-  helm install jenkins jenkinsci/jenkins \
-  --version 5.14.8 \
-  --namespace jenkins --create-namespace \
-  --set controller.serviceType=NodePort \
-  --set controller.nodePort=30081 \
-  --wait --timeout 10m
+  helm upgrade jenkins jenkinsci/jenkins \
+    --version 5.14.8 \
+    --namespace jenkins \
+    -f jenkins-values.yaml \
+    --wait --timeout 10m
