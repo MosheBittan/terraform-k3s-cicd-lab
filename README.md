@@ -38,7 +38,7 @@ terraform destroy   # when done, to avoid costs
 - [x] Step 1: EC2 + k3s
 - [x] Step 2: Helm
 - [x] Step 3: ArgoCD
-- [ ] Step 4: Jenkins
+- [x] Step 4: Jenkins
 - [ ] Step 5: Sync secrets to SSM
 - [ ] Step 6: Outputs
 - [ ] Step 7: Remote state (S3 backend)
@@ -78,3 +78,14 @@ terraform destroy   # when done, to avoid costs
   and only then `helm install ... --wait`.
 - **Takeaway:** in automation, order matters and every wait needs a timeout,
   so failures are loud instead of hanging forever.
+
+### Jenkins
+- **URL:** `http://<public_ip>:30081`
+- **User:** `admin`
+- **Password** (run on the instance):
+```bash
+  kubectl -n jenkins get secret jenkins \
+    -o jsonpath="{.data.jenkins-admin-password}" | base64 -d; echo
+```
+- **Pipeline job:** `hello-app`, created by JCasC from
+  [hello-app](https://github.com/MosheBittan/hello-app)
