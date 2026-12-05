@@ -20,9 +20,8 @@ Terraform creates an EC2 instance, and its `user_data` script bootstraps a singl
 
 ## Architecture
 
-```
 ![Architecture](docs/architecture.svg)
-```
+
 
 **AWS resources:** EC2 (`m7i-flex.large`, 20 GB), Security Group (SSH + NodePorts from my IP only), Key Pair, IAM Role + Instance Profile, SSM Parameters.
 
