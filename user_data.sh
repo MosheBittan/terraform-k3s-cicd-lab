@@ -16,6 +16,20 @@ helm install argocd oci://ghcr.io/argoproj/argo-helm/argo-cd \
   --set server.service.nodePortHttps=30443 \
   --wait
 
+kubectl create namespace jenkins --dry-run=client -o yaml | kubectl apply -f -
+
+DH_USER=$(aws ssm get-parameter --name /builder/dockerhub/username \
+  --query Parameter.Value --output text --region us-east-1)
+DH_TOKEN=$(aws ssm get-parameter --name /builder/dockerhub/token --with-decryption \
+  --query Parameter.Value --output text --region us-east-1)
+
+kubectl create secret generic dockerhub-creds -n jenkins \
+  --from-literal=username="$DH_USER" \
+  --from-literal=password="$DH_TOKEN" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+unset DH_USER DH_TOKEN
+
 cat > /tmp/jenkins-values.yaml <<'EOF'
 ${jenkins_values}
 EOF
@@ -27,3 +41,10 @@ helm upgrade --install jenkins jenkinsci/jenkins \
   --namespace jenkins --create-namespace \
   -f /tmp/jenkins-values.yaml \
   --wait --timeout 10m
+
+JENKINS_PW=$(kubectl get secret jenkins -n jenkins \
+  -o jsonpath='{.data.jenkins-admin-password}' | base64 -d)
+aws ssm put-parameter --name /builder/jenkins/initial-admin-password \
+  --type SecureString --value "$JENKINS_PW" --overwrite \
+  --region us-east-1 >/dev/null
+unset JENKINS_PW

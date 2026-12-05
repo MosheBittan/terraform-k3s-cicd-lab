@@ -3,8 +3,24 @@ controller:
   nodePort: 30081
   additionalPlugins:
     - job-dsl
+  additionalExistingSecrets:
+    - name: dockerhub-creds
+      keyName: username
+    - name: dockerhub-creds
+      keyName: password
   JCasC:
     configScripts:
+      credentials: |
+        credentials:
+          system:
+            domainCredentials:
+              - credentials:
+                  - usernamePassword:
+                      scope: GLOBAL
+                      id: dockerhub
+                      description: "Docker Hub push token"
+                      username: ${dockerhub-creds-username}
+                      password: ${dockerhub-creds-password}
       welcome: |
         jenkins:
           systemMessage: "Deployed by Terraform + Helm"

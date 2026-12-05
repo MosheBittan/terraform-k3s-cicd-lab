@@ -91,7 +91,7 @@ terraform destroy   # when done, to avoid costs
 - [x] Step 4b: CI trigger (pollSCM)
 - [x] Step 4c: Build image in a pod (rootless BuildKit) and push to Docker Hub
 - [x] Step 5a: Docker Hub token: SSM → K8s Secret → Jenkins credential
-- [ ] Step 5b: Jenkins admin password synced to SSM
+- [x] Step 5b: Jenkins admin password synced to SSM
 - [ ] Step 6: GitOps repo + ArgoCD Application
 - [ ] Step 7: Outputs
 - [ ] Step 8: Remote state (S3 backend)
