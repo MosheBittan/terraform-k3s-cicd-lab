@@ -16,6 +16,18 @@ helm install argocd oci://ghcr.io/argoproj/argo-helm/argo-cd \
   --set server.service.nodePortHttps=30443 \
   --wait
 
+ARGOCD_PW=$(kubectl -n argocd get secret argocd-initial-admin-secret \
+  -o jsonpath='{.data.password}' | base64 -d)
+aws ssm put-parameter --name /builder/argocd/initial-admin-password \
+  --type SecureString --value "$ARGOCD_PW" --overwrite \
+  --region us-east-1 >/dev/null
+unset ARGOCD_PW
+
+cat > /tmp/hello-app-application.yaml <<'EOF'
+${argocd_app}
+EOF
+kubectl apply -f /tmp/hello-app-application.yaml
+
 kubectl create namespace jenkins --dry-run=client -o yaml | kubectl apply -f -
 
 DH_USER=$(aws ssm get-parameter --name /builder/dockerhub/username \

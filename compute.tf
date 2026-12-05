@@ -9,6 +9,7 @@ resource "aws_instance" "builder" {
 
   user_data = templatefile("${path.module}/user_data.sh", {
     jenkins_values = file("${path.module}/jenkins-values.yaml")
+    argocd_app     = file("${path.module}/argocd/hello-app-application.yaml")
   })
 
   root_block_device {

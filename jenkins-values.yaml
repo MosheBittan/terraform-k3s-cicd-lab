@@ -3,6 +3,8 @@ controller:
   nodePort: 30081
   additionalPlugins:
     - job-dsl
+    - junit
+    - pipeline-graph-view
   additionalExistingSecrets:
     - name: dockerhub-creds
       keyName: username
