@@ -40,6 +40,15 @@ controller:
         jobs:
           - script: |
               pipelineJob('hello-app') {
+                properties {
+                  pipelineTriggers {
+                    triggers {
+                      pollSCM {
+                        scmpoll_spec('H/2 * * * *')
+                      }
+                    }
+                  }
+                }
                 definition {
                   cpsScm {
                     scm {
@@ -52,4 +61,3 @@ controller:
                   }
                 }
               }
-              queue('hello-app')
