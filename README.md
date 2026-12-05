@@ -22,7 +22,6 @@ Terraform creates an EC2 instance, and its `user_data` script bootstraps a singl
 
 ![Architecture](docs/architecture.svg)
 
-
 **AWS resources:** EC2 (`m7i-flex.large`, 20 GB), Security Group (SSH + NodePorts from my IP only), Key Pair, IAM Role + Instance Profile, SSM Parameters.
 
 ---
@@ -39,6 +38,8 @@ terraform-k3s-cicd-lab/
 ├── output.tf            # IP, SSH command, URLs, password commands
 ├── variable.tf
 ├── user_data.sh         # Bootstrap: k3s → Helm → ArgoCD → Jenkins → Monitoring
+├── docs/
+│   └── architecture.svg                 # Architecture diagram
 ├── argocd/
 │   └── hello-app-application.yaml       # ArgoCD Application (GitOps link)
 ├── jenkins/
@@ -46,9 +47,9 @@ terraform-k3s-cicd-lab/
 └── monitoring/
     ├── kube-prometheus-stack-values.yaml  # Prometheus + Grafana
     ├── loki-values.yaml                   # Loki (Monolithic mode)
-    └── alloy-values.yaml                  # Alloy log collector
-├── docs/
-│   └── architecture.svg                 # Architecture diagram
+    ├── alloy-values.yaml                  # Alloy log collector
+    └── dashboards/
+        └── lab-overview.json              # Custom troubleshooting dashboard
 ```
 
 The root contains only Terraform code and the bootstrap script. Everything installed **inside** the cluster lives in a folder per component.
@@ -127,8 +128,13 @@ terraform destroy
 ```bash
 terraform output ec2_connection   # SSH command
 terraform output urls             # ArgoCD, Jenkins, hello-app, Grafana
-terraform output get_passwords    # AWS CLI commands to read each admin password
+terraform output get_passwords    # AWS CLI command per admin password
+
+# All three passwords in one table (run after cloud-init is done)
+eval "$(terraform output -raw show_passwords)"
 ```
+
+Passwords are read from SSM at run time, never through Terraform: a `data "aws_ssm_parameter"` would store them in the state file.
 
 ---
 
@@ -210,6 +216,20 @@ Grafana displays both: Prometheus is the default datasource, and Loki is added v
 - **Alertmanager disabled** for now, to save memory.
 - **Monitoring is installed last** in `user_data.sh`. Because of `set -euo pipefail`, a failure here stops the script only after the CI/CD platform is already running.
 
+### Lab Overview dashboard
+
+A custom dashboard that answers one question first: **is anything broken, and where?** The built-in Kubernetes dashboards are for drilling down afterwards.
+
+| Row | Shows |
+|---|---|
+| Node health | CPU, memory, disk gauges · running pods · problem pods · restarts (1h) |
+| What's broken right now | Pods not Running · waiting containers (CrashLoopBackOff, ImagePullBackOff) · recent restarts · last termination reason · memory used vs limit |
+| Resources over time | Memory and CPU per namespace |
+| hello-app | Available replicas · deployed image tag (git SHA) · HTTP requests by status code, parsed from nginx logs with LogQL |
+| Logs | Error lines per namespace + the lines themselves |
+
+**Provisioned as code:** the JSON is 26 KB, and EC2 `user_data` is limited to 16 KB, so `user_data.sh` downloads it from this repo (`main` branch) and stores it in a ConfigMap labelled `grafana_dashboard=1`. The Grafana sidecar (`sc-dashboard`) loads every ConfigMap with that label. Push dashboard changes before `terraform apply`.
+
 ### Verification
 
 ```bash
@@ -226,6 +246,7 @@ In Grafana:
    {namespace="hello-app"} != "kube-probe"       # without the health checks
    ```
 3. **Dashboards →** `Kubernetes / Compute Resources / Namespace (Pods)`.
+4. **Dashboards →** `Lab Overview` — everything green means the lab is healthy.
 
 ### Experiment: HTTP caching in the logs
 
@@ -251,7 +272,7 @@ Both requests appear in Loki. A `304` is still a request: the browser asks *"has
 - **Requests** should be close to the real usage, so the scheduler sees the true free capacity.
 - **Limits** are the hard ceiling. Above it, the kernel kills the container (`OOMKilled`).
 
-Node: `m7i-flex.large` (2 vCPU, 8 GB). With everything running: about 35–45% memory and 6 GB of the 20 GB disk.
+Node: `m7i-flex.large` (2 vCPU, 8 GB). With everything running: about 35–60% memory and 6 GB of the 20 GB disk.
 
 ---
 
@@ -266,6 +287,8 @@ Node: `m7i-flex.large` (2 vCPU, 8 GB). With everything running: about 35–45% m
 | Logs of the crashed run | `kubectl logs <pod> -c <container> --previous` |
 | `kubectl`: connection to localhost:8080 refused | `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` |
 | Jenkins push to the GitOps repo rejected | Run `git pull --rebase` locally — Jenkins also commits to that repo |
+| `Lab Overview` dashboard missing | Was the JSON pushed to `main`? `kubectl get cm -n monitoring -l grafana_dashboard=1` |
+| A dashboard value looks wrong | Check the query before reacting: run it in Explore and compare with `kubectl top pod --containers` |
 
 ---
 
@@ -278,7 +301,7 @@ Node: `m7i-flex.large` (2 vCPU, 8 GB). With everything running: about 35–45% m
 - [x] **5.** Jenkins pipeline: BuildKit rootless → Docker Hub
 - [x] **6.** GitOps repo + ArgoCD Application (automated sync)
 - [x] **7.** Fully automated loop: credentials, plugins, Job DSL, pollSCM, and the Application created on `apply`
-- [x] **8.** Monitoring: Prometheus, Grafana, Loki, Alloy
+- [x] **8.** Monitoring: Prometheus, Grafana, Loki, Alloy + Lab Overview dashboard as code
 - [ ] **9.** Remote state in S3 + a `bootstrap/` stack for the SSM tokens (write-only `value_wo`)
 - [ ] **10.** Stop using the AWS root user (IAM Identity Center + MFA)
 
@@ -291,6 +314,8 @@ Node: `m7i-flex.large` (2 vCPU, 8 GB). With everything running: about 35–45% m
 - `user_data_replace_on_change = true`: any change to the script or the files it includes replaces the instance.
 - Moving a file and only updating its path in `file()` gives `No changes` — Terraform compares content, not paths.
 - Secrets stay out of the state with `placeholder` + `ignore_changes`.
+- Reading a secret with a `data` source writes it to the state, even with `sensitive = true`.
+- EC2 `user_data` is limited to 16 KB. Large files (a 26 KB dashboard) are fetched at boot instead of embedded.
 
 **Bash and cloud-init**
 - The shebang must be the first line — a blank line before it means cloud-init does not run the script.
@@ -312,6 +337,13 @@ Node: `m7i-flex.large` (2 vCPU, 8 GB). With everything running: about 35–45% m
 **Helm**
 - Always verify keys against the pinned chart version: `helm show values <chart> --version <v>`. Charts rename and deprecate keys (Loki: `SingleBinary` → `Monolithic`).
 - `helm upgrade --install` is idempotent, unlike `helm install`.
+
+**Observability**
+- A dashboard is code and can have bugs. "Memory vs limit" first showed Grafana at 98% with zero restarts: the query divided the memory of 3 containers by the limit of only one (the sidecars have no limit). Fixed by computing the ratio per container.
+- A single old `Error` in *last termination reason* is history (k3s retries `helm-install-traefik` on boot). Repeated restarts are an active problem.
+
+**Git**
+- `git status` compares to the *last known* state of GitHub. Run `git fetch` first — especially in the GitOps repo, where Jenkins also commits.
 
 **Security**
 - Least privilege: the EC2 role can read only the tokens it needs and write only the three password parameters.

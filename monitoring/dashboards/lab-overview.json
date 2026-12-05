@@ -680,7 +680,7 @@
       "type": "bargauge",
       "title": "Memory used vs limit",
       "id": 13,
-      "description": "Working set as % of limits.memory per pod. Near 100% means an OOMKill is coming. Pods without a memory limit are not shown.",
+      "description": "For each pod, the container closest to its limits.memory (working set / limit). Near 100% means an OOMKill is coming. Containers without a memory limit are not shown.",
       "datasource": {
         "type": "prometheus",
         "uid": "${ds_prom}"
@@ -696,7 +696,7 @@
           "refId": "A",
           "instant": true,
           "legendFormat": "{{namespace}} / {{pod}}",
-          "expr": "sort_desc(100 * sum by (namespace, pod) (container_memory_working_set_bytes{container!=\"\", namespace=~\"$namespace\"}) / sum by (namespace, pod) (kube_pod_container_resource_limits{resource=\"memory\", namespace=~\"$namespace\"}))"
+          "expr": "sort_desc(100 * max by (namespace, pod) (sum by (namespace, pod, container) (container_memory_working_set_bytes{container!=\"\", namespace=~\"$namespace\"}) / sum by (namespace, pod, container) (kube_pod_container_resource_limits{resource=\"memory\", namespace=~\"$namespace\"})))"
         }
       ],
       "fieldConfig": {
