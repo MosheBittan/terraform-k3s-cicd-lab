@@ -10,6 +10,10 @@ controller:
       keyName: username
     - name: dockerhub-creds
       keyName: password
+    - name: github-creds
+      keyName: username
+    - name: github-creds
+      keyName: password  
   JCasC:
     configScripts:
       credentials: |
@@ -23,12 +27,18 @@ controller:
                       description: "Docker Hub push token"
                       username: ${dockerhub-creds-username}
                       password: ${dockerhub-creds-password}
+                  - usernamePassword:
+                      scope: GLOBAL
+                      id: github-gitops
+                      description: "github push token"
+                      username: ${github-creds-username}
+                      password: ${github-creds-password}
       welcome: |
         jenkins:
           systemMessage: "Deployed by Terraform + Helm"
       jobs: |
         jobs:
-          - script: >
+          - script: |
               pipelineJob('hello-app') {
                 definition {
                   cpsScm {
@@ -42,3 +52,4 @@ controller:
                   }
                 }
               }
+              queue('hello-app')
