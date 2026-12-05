@@ -21,28 +21,7 @@ Terraform creates an EC2 instance, and its `user_data` script bootstraps a singl
 ## Architecture
 
 ```
- Developer
-    │ git push
-    ▼
- hello-app repo ──(pollSCM, every 2 min)──► Jenkins (k3s)
-                                              │
-                         ┌────────────────────┴───────────────────┐
-                         ▼                                        ▼
-              BuildKit (rootless agent pod)            git commit new tag
-              build + push image                                  │
-                         │                                        ▼
-                         ▼                               hello-app-gitops repo
-                    Docker Hub                                    │
-                         │                                        │ (ArgoCD watches)
-                         └──────────── image pulled ◄──── ArgoCD sync
-                                                                  │
-                                                                  ▼
-                                                     hello-app namespace (k3s)
-
- Observability (namespace: monitoring)
-   Prometheus ◄── scrapes metrics (node-exporter, kube-state-metrics, kubelet)
-   Alloy ──────► collects pod logs ──► Loki
-   Grafana ────► queries Prometheus (metrics) + Loki (logs)
+![Architecture](docs/architecture.svg)
 ```
 
 **AWS resources:** EC2 (`m7i-flex.large`, 20 GB), Security Group (SSH + NodePorts from my IP only), Key Pair, IAM Role + Instance Profile, SSM Parameters.
@@ -69,6 +48,8 @@ terraform-k3s-cicd-lab/
     ├── kube-prometheus-stack-values.yaml  # Prometheus + Grafana
     ├── loki-values.yaml                   # Loki (Monolithic mode)
     └── alloy-values.yaml                  # Alloy log collector
+├── docs/
+│   └── architecture.svg                 # Architecture diagram
 ```
 
 The root contains only Terraform code and the bootstrap script. Everything installed **inside** the cluster lives in a folder per component.
