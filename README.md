@@ -3,20 +3,22 @@
 Provisions a single EC2 instance with Terraform, installs a lightweight
 Kubernetes cluster (k3s), and deploys Jenkins and ArgoCD on top of it.
 Jenkins builds the [hello-app](https://github.com/MosheBittan/hello-app) image
-inside Kubernetes and pushes it to Docker Hub. ArgoCD deploys the app from
-[hello-app-gitops](https://github.com/MosheBittan/hello-app-gitops).
+inside Kubernetes, pushes it to Docker Hub, and commits the new tag to
+[hello-app-gitops](https://github.com/MosheBittan/hello-app-gitops). ArgoCD deploys it.
 
 One `terraform apply` brings up everything: infrastructure, CI, CD and the running app.
+After that, a `git push` to `hello-app` reaches production with no manual step.
 
 ## Repositories
 | Repo | Purpose | Changes |
 |---|---|---|
 | [terraform-k3s-cicd-lab](https://github.com/MosheBittan/terraform-k3s-cicd-lab) | Infrastructure: EC2, k3s, Jenkins, ArgoCD | Rarely |
 | [hello-app](https://github.com/MosheBittan/hello-app) | App source, Dockerfile, Jenkinsfile (CI) | Every feature |
-| [hello-app-gitops](https://github.com/MosheBittan/hello-app-gitops) | Kubernetes manifests that ArgoCD deploys (CD) | Every release |
+| [hello-app-gitops](https://github.com/MosheBittan/hello-app-gitops) | Kubernetes manifests that ArgoCD deploys (CD) | Every release (by Jenkins) |
 
-Keeping them separate avoids CI loops (Jenkins commits image tags to the GitOps repo),
-allows different permissions per repo, and makes the GitOps history a log of every deployment.
+Keeping them separate avoids CI loops (Jenkins commits image tags to the GitOps repo,
+which Jenkins does not watch), allows different permissions per repo,
+and makes the GitOps history a log of every deployment.
 
 ## Project Structure
 ```
@@ -28,8 +30,8 @@ allows different permissions per repo, and makes the GitOps history a log of eve
 ├── provisioners.tf                     # SSM parameters for the admin passwords
 ├── output.tf                           # IP, SSH command, URLs, password commands
 ├── variable.tf
-├── user_data.sh                        # Boot script: k3s, Helm, ArgoCD, Jenkins, app
-├── jenkins-values.yaml                 # Jenkins Helm values: NodePort, plugins, JCasC
+├── user_data.sh                        # Boot script: k3s, Helm, secrets, ArgoCD, Jenkins, app
+├── jenkins-values.yaml                 # Jenkins Helm values: NodePort, plugins, JCasC, Job DSL
 └── argocd/
     └── hello-app-application.yaml      # ArgoCD Application pointing to hello-app-gitops
 ```
@@ -39,14 +41,13 @@ allows different permissions per repo, and makes the GitOps history a log of eve
 - Security Group: SSH + NodePort range, restricted to my public IP only
 - IAM instance profile, least privilege:
   - `ssm:PutParameter` on the Jenkins and ArgoCD admin password parameters only
-  - `ssm:GetParameter` on the two Docker Hub parameters only
-- Bootstrapped with `user_data.sh` (k3s + Helm + ArgoCD + Jenkins + the app's ArgoCD Application)
-- Jenkins configured as code: `jenkins-values.yaml` (plugins, JCasC, Job DSL), injected via Terraform `templatefile()`
-- CI: Jenkins polls the `hello-app` repo, builds the image with rootless BuildKit
-  inside an ephemeral agent pod, and pushes it to Docker Hub
+  - `ssm:GetParameter` on the Docker Hub and GitHub token parameters only
+- Bootstrapped with `user_data.sh` (k3s + Helm + secrets + ArgoCD + Jenkins + the app's ArgoCD Application)
+- Jenkins configured as code: `jenkins-values.yaml` (plugins, credentials, job and trigger via JCasC + Job DSL),
+  injected via Terraform `templatefile()`
+- CI: Jenkins polls `hello-app`, builds the image with rootless BuildKit inside an ephemeral agent pod,
+  pushes it to Docker Hub, and commits the new tag to `hello-app-gitops`
 - CD: an ArgoCD `Application` watches `hello-app-gitops` and keeps the cluster in sync with Git
-- Secrets: the Docker Hub token lives only in SSM Parameter Store (SecureString).
-  On boot, the instance role reads it and creates a Kubernetes Secret; JCasC turns it into a Jenkins credential
 
 ## Prerequisites
 - Terraform >= 1.5 and AWS CLI v2 (sign in with `aws login`)
@@ -55,9 +56,11 @@ allows different permissions per repo, and makes the GitOps history a log of eve
 ```bash
   ssh-keygen -t ed25519 -f ~/.ssh/my-ec2-key -N ""
 ```
-- A Docker Hub access token (Read & Write), stored once in SSM.
-  These parameters are **not** managed by Terraform, so the token never reaches the state file
-  and survives `terraform destroy`:
+- Tokens stored once in SSM. These parameters are **not** managed by Terraform,
+  so the tokens never reach the state file and survive `terraform destroy`:
+  - **Docker Hub** access token (Read & Write)
+  - **GitHub** fine-grained token: only `hello-app-gitops`, `Contents: Read and write`, 90-day expiration
+
 ```bash
   read -s -p "Docker Hub token: " DH_TOKEN; echo
   aws ssm put-parameter --name /builder/dockerhub/token \
@@ -66,7 +69,13 @@ allows different permissions per repo, and makes the GitOps history a log of eve
 
   aws ssm put-parameter --name /builder/dockerhub/username \
     --type String --value "<your-dockerhub-username>" --region us-east-1
+
+  read -s -p "GitHub token: " GITHUB_TOKEN; echo
+  aws ssm put-parameter --name /builder/github/token \
+    --type SecureString --value "$GITHUB_TOKEN" --region us-east-1
+  unset GITHUB_TOKEN
 ```
+  To rotate a token, run the same command with `--overwrite`.
 
 ## Usage
 ```bash
@@ -89,7 +98,7 @@ kubectl get pods -n hello-app
 ## Terraform Outputs
 | Output | Content |
 |---|---|
-| `ec2_public_ip` | Public IP of the instance |
+| `ec2_public_ip` | Public IP of the instance (changes on every new instance) |
 | `ec2_connection` | Ready-to-paste SSH command |
 | `urls` | ArgoCD, Jenkins and hello-app URLs |
 | `get_passwords` | AWS CLI commands that read the admin passwords from SSM |
@@ -106,24 +115,18 @@ Admin passwords are generated on every boot and copied to SSM by `user_data`.
 ### ArgoCD
 - **URL:** `https://<public_ip>:30443` (self-signed certificate)
 - **User:** `admin`
-- **Password:** SSM `/builder/argocd/initial-admin-password`, or on the instance:
-```bash
-  kubectl -n argocd get secret argocd-initial-admin-secret \
-    -o jsonpath="{.data.password}" | base64 -d; echo
-```
+- **Password:** SSM `/builder/argocd/initial-admin-password`
 - **Application:** `hello-app`, created on boot from `argocd/hello-app-application.yaml`
 
 ### Jenkins
 - **URL:** `http://<public_ip>:30081`
 - **User:** `admin`
-- **Password:** SSM `/builder/jenkins/initial-admin-password`, or on the instance:
-```bash
-  kubectl -n jenkins get secret jenkins \
-    -o jsonpath="{.data.jenkins-admin-password}" | base64 -d; echo
-```
-- **Pipeline job:** `hello-app`, created by JCasC
-- **Credential:** `dockerhub`, created by JCasC from the Kubernetes Secret `dockerhub-creds`
-- **Extra plugins** (in `jenkins-values.yaml`): `job-dsl`, `junit`, `pipeline-graph-view`
+- **Password:** SSM `/builder/jenkins/initial-admin-password`
+- **Pipeline job:** `hello-app`, created by JCasC + Job DSL, polling GitHub from the moment it's created
+- **Credentials** (from JCasC, backed by Kubernetes Secrets):
+  - `dockerhub`: from Secret `dockerhub-creds`
+  - `github-gitops`: from Secret `github-creds`
+- **Extra plugins:** `job-dsl`, `junit`, `pipeline-graph-view`
 
 ### hello-app
 - **URL:** `http://<public_ip>:30082`
@@ -133,13 +136,16 @@ Admin passwords are generated on every boot and copied to SSM by `user_data`.
 2. Jenkins polls GitHub every 2 minutes (`pollSCM`)
 3. An agent pod (`jnlp` + `buildkit`) builds the image from the Dockerfile
 4. The image is pushed to Docker Hub, tagged with the short git commit SHA
-5. *(next)* Jenkins commits the new tag to `hello-app-gitops`
-6. ArgoCD detects the change in `hello-app-gitops` and deploys it to the `hello-app` namespace
+5. Jenkins commits the new tag to `hello-app-gitops` (as "Jenkins CI")
+6. ArgoCD detects the commit (~3 min) and rolls out new pods in the `hello-app` namespace
+
+End to end: about 5-7 minutes from `git push` to the new version in the browser.
 
 ## Secrets Flow
 | Secret | Source of truth | Reaches its consumer via |
 |---|---|---|
-| Docker Hub token | SSM `/builder/dockerhub/token` (created manually, not in Terraform state) | `user_data` → K8s Secret `dockerhub-creds` → JCasC credential `dockerhub` |
+| Docker Hub token | SSM `/builder/dockerhub/token` (created manually) | `user_data` → K8s Secret `dockerhub-creds` → JCasC credential `dockerhub` |
+| GitHub token | SSM `/builder/github/token` (created manually) | `user_data` → K8s Secret `github-creds` → JCasC credential `github-gitops` |
 | Jenkins admin password | Generated by the Jenkins Helm chart | K8s Secret `jenkins` → copied to SSM by `user_data` |
 | ArgoCD admin password | Generated by the ArgoCD Helm chart | K8s Secret `argocd-initial-admin-secret` → copied to SSM by `user_data` |
 
@@ -157,9 +163,9 @@ The two admin password parameters are created by Terraform with a `placeholder` 
 - [x] Step 5b: Jenkins and ArgoCD admin passwords synced to SSM
 - [x] Step 6a: GitOps repo (Deployment + Service) and ArgoCD Application
 - [x] Step 6b: ArgoCD Application created automatically in `user_data`
-- [ ] Step 6c: Jenkins updates the image tag in `hello-app-gitops`
+- [x] Step 6c: Jenkins updates the image tag in `hello-app-gitops` (full CI/CD loop)
 - [x] Step 7: Outputs (URLs and password commands)
-- [ ] Step 8: Remote state (S3 backend)
+- [ ] Step 8: Remote state (S3 backend) + `bootstrap/` stack for long-lived secrets
 - [ ] Step 9: Stop using the AWS root user (IAM Identity Center + MFA)
 
 ## Lessons Learned
@@ -187,9 +193,7 @@ The two admin password parameters are created by Terraform with a `placeholder` 
 
 ### Step 3: ArgoCD
 - **Problem:** the first chart I found was published by a personal GitHub account.
-- **Cause:** not every Helm chart on the internet is official.
-- **Fix:** switched to the official chart `oci://ghcr.io/argoproj/argo-helm/argo-cd`
-  with a pinned `--version`.
+- **Fix:** switched to the official chart `oci://ghcr.io/argoproj/argo-helm/argo-cd` with a pinned `--version`.
 - **Takeaway:** Helm charts are part of the supply chain; verify the publisher before installing.
 
 - **Problem:** `helm install` could run before the cluster was ready.
@@ -212,10 +216,9 @@ The two admin password parameters are created by Terraform with a `placeholder` 
 - **Cause:** the Helm chart skips the setup wizard and stores the admin password in a Kubernetes Secret.
 - **Takeaway:** Secrets are base64-encoded, not encrypted. Access to them must be restricted (RBAC).
 
-- **Rule:** plugins go in `additionalPlugins` in `jenkins-values.yaml`, never through the UI.
-  A plugin installed from the UI lives only on the PVC and disappears on the next `terraform destroy`.
+- **Rule:** plugins and credentials are defined in `jenkins-values.yaml`, never through the UI.
+  Anything changed in the UI lives only on the PVC and disappears on the next `terraform destroy`.
 - **Note:** `additionalPlugins` takes plugin **IDs** (`pipeline-graph-view`), not display names.
-  Versions can be pinned (`id:version`) for reproducibility, at the cost of manual updates.
 
 ### Step 4b: CI trigger
 - **Choice:** `pollSCM('H/2 * * * *')` instead of a GitHub webhook.
@@ -223,6 +226,18 @@ The two admin password parameters are created by Terraform with a `placeholder` 
   Polling needs only outbound access and opens nothing to the internet.
 - **How it works:** every 2 minutes Jenkins runs `git ls-remote` and builds only
   if the head commit changed. `H` spreads jobs across the minute to avoid load spikes.
+
+- **Problem:** on a fresh Jenkins, polling didn't start until someone clicked "Build Now".
+- **Cause:** `triggers {}` lives in the Jenkinsfile, and Jenkins reads it only when the job runs.
+- **First attempt:** Job DSL `queue('hello-app')` scheduled a build, but 67ms later
+  `Queue#init` reloaded the saved queue and discarded it (a startup race).
+- **Fix:** define `pollSCM` in Job DSL too (`properties { pipelineTriggers { ... } }`).
+  Polling starts when the job is created, and with no previous build it triggers the first build itself.
+- **Note:** the cron spec is in two places (Job DSL and Jenkinsfile) and must stay identical.
+
+- **Problem:** with YAML `script: >` (folded), lines at the same indentation are joined into one line,
+  which can turn two Groovy statements into one.
+- **Fix:** `script: |` (literal) keeps every line break. Use `|` for code in YAML.
 
 ### Step 4c: Building images inside Kubernetes
 - **Problem:** there is no Docker daemon inside a pod (and k3s uses containerd, not Docker).
@@ -237,33 +252,34 @@ The two admin password parameters are created by Terraform with a `placeholder` 
 ### Step 5: Secrets
 - **Rule:** no secret in Git, in `values.yaml`, in Terraform state, or in Terraform outputs.
 - **Why not `aws_ssm_parameter` with a value:** Terraform stores that value in plain text in the state file,
-  even for `SecureString`. The Docker Hub token is created once with the CLI (`read -s`, so it never hits shell history).
+  even for `SecureString`. Tokens are created once with the CLI (`read -s`, so they never hit shell history).
 - **Problem:** with `set -x` (Jenkins' default), a value derived from a secret (base64 of `user:token`)
   was printed to the build log. Jenkins masks only the strings it knows.
 - **Fix:** `set +x` before handling secrets, and `sh '''...'''` (single quotes) so Groovy never interpolates them.
 - **Pattern for generated passwords:** Terraform creates the SSM parameter with a `placeholder`
   and `ignore_changes`; the instance overwrites it with the real value.
+- **GitHub token:** fine-grained, one repo, `Contents: Read and write`, 90-day expiration.
+  A leaked token that can write to the GitOps repo can make ArgoCD deploy anything, so scope and expiry matter.
 
 ### Step 6: GitOps with ArgoCD
 - **The `Application` lives outside the GitOps repo:** it tells ArgoCD *where* the repo is,
   so it can't be inside it. It lives in this repo, under `argocd/`.
 - **`selfHeal` + `prune`:** manual changes in the cluster are reverted, and resources removed
   from Git are removed from the cluster. Git is the single source of truth.
-- **Problem:** probes copied from the Kubernetes docs used `/healthz` and a named port `liveness-port`.
-- **Cause:** a static nginx site has no `/healthz` (404 = probe always fails), and the named port didn't exist.
-- **Fix:** probes on `/`, and a named port `http` defined once in `ports` and reused by both probes.
-- **Hardening:** `runAsNonRoot`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`,
-  `seccompProfile: RuntimeDefault`, plus CPU/memory requests and limits.
-
-### Step 6b: Bootstrapping the Application
-- **How:** `argocd/hello-app-application.yaml` is passed to `templatefile()` as a second variable,
-  written to `/tmp` with a quoted heredoc, and applied with `kubectl`.
 - **Order matters:** `Application` is a CRD installed by the ArgoCD chart. Applying it before ArgoCD
   fails with `no matches for kind "Application"`, so it runs only after `helm install argocd --wait`.
 
+### Step 6c: Closing the loop
+- **How:** a second pipeline stage clones `hello-app-gitops`, updates the image tag with `sed`,
+  commits as "Jenkins CI", and pushes.
+- **Token handling:** a `credential.helper` function reads the token from environment variables
+  at runtime, so it is never written into the URL or `.git/config`.
+- **Idempotent:** `git diff --quiet` skips the commit when the tag is already there,
+  so rebuilding the same commit creates no empty commits.
+- **No CI loop:** the commit goes to `hello-app-gitops`, which Jenkins does not watch.
+
 ### Step 7: Outputs
-- **Choice:** one `urls` map instead of separate outputs, so all UIs are listed together
-  and a new app is one more line.
+- **Choice:** one `urls` map instead of separate outputs.
 - **Rule:** outputs hold the *command* that fetches a password, never the password itself.
 
 ### Image tagging
