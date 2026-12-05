@@ -1,0 +1,42 @@
+# Grafana: the UI, with Loki added as a second datasource
+grafana:
+  service:
+    type: NodePort
+    nodePort: 30083
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      url: http://loki.monitoring.svc.cluster.local:3100
+      access: proxy
+
+# Prometheus: short retention, the lab is destroyed every evening anyway
+prometheus:
+  prometheusSpec:
+    retention: 1d
+    resources:
+      requests:
+        cpu: 100m
+        memory: 400Mi
+      limits:
+        memory: 800Mi
+
+# No alert destination yet, so no Alertmanager
+alertmanager:
+  enabled: false
+
+# k3s runs these inside a single process, not as separate pods.
+# Without this, Prometheus would show them as "down" forever.
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false

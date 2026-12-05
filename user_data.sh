@@ -42,6 +42,17 @@ kubectl create secret generic dockerhub-creds -n jenkins \
 
 unset DH_USER DH_TOKEN
 
+GIT_TOKEN=$(aws ssm get-parameter --name /builder/github/token --with-decryption \
+  --query Parameter.Value --output text --region us-east-1)
+GIT_USER=moshebittan
+
+kubectl create secret generic github-creds -n jenkins \
+  --from-literal=username="$GIT_USER" \
+  --from-literal=password="$GIT_TOKEN" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+unset GIT_TOKEN GIT_USER
+
 cat > /tmp/jenkins-values.yaml <<'EOF'
 ${jenkins_values}
 EOF
@@ -60,3 +71,45 @@ aws ssm put-parameter --name /builder/jenkins/initial-admin-password \
   --type SecureString --value "$JENKINS_PW" --overwrite \
   --region us-east-1 >/dev/null
 unset JENKINS_PW
+
+
+# ---------- Monitoring: Prometheus + Grafana, Loki, Alloy ----------
+cat > /tmp/kps-values.yaml <<'EOF'
+${kps_values}
+EOF
+cat > /tmp/loki-values.yaml <<'EOF'
+${loki_values}
+EOF
+cat > /tmp/alloy-values.yaml <<'EOF'
+${alloy_values}
+EOF
+
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo add grafana-community https://grafana-community.github.io/helm-charts
+helm repo add grafana https://grafana.github.io/helm-charts
+helm repo update
+
+helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+  --version 94.5.0 \
+  --namespace monitoring --create-namespace \
+  -f /tmp/kps-values.yaml \
+  --wait --timeout 10m
+
+helm upgrade --install loki grafana-community/loki \
+  --version 21.6.6 \
+  --namespace monitoring \
+  -f /tmp/loki-values.yaml \
+  --wait --timeout 10m
+
+helm upgrade --install alloy grafana/alloy \
+  --version 1.16.0 \
+  --namespace monitoring \
+  -f /tmp/alloy-values.yaml \
+  --wait
+
+GRAFANA_PW=$(kubectl -n monitoring get secret kube-prometheus-stack-grafana \
+  -o jsonpath='{.data.admin-password}' | base64 -d)
+aws ssm put-parameter --name /builder/grafana/admin-password \
+  --type SecureString --value "$GRAFANA_PW" --overwrite \
+  --region us-east-1 >/dev/null
+unset GRAFANA_PW

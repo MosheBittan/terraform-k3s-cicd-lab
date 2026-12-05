@@ -19,6 +19,7 @@ output "urls" {
     argocd    = "https://${aws_instance.builder.public_ip}:30443"
     jenkins   = "http://${aws_instance.builder.public_ip}:30081"
     hello_app = "http://${aws_instance.builder.public_ip}:30082"
+    grafana   = "http://${aws_instance.builder.public_ip}:30083"
   }
 }
 
@@ -27,5 +28,6 @@ output "get_passwords" {
   value = {
     argocd  = "aws ssm get-parameter --name ${aws_ssm_parameter.argocd_admin_pw.name} --with-decryption --query Parameter.Value --output text --region us-east-1"
     jenkins = "aws ssm get-parameter --name ${aws_ssm_parameter.jenkins_admin_pw.name} --with-decryption --query Parameter.Value --output text --region us-east-1"
+    grafana = "aws ssm get-parameter --name ${aws_ssm_parameter.grafana_admin_pw.name} --with-decryption --query Parameter.Value --output text --region us-east-1"
   }
 }

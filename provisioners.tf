@@ -12,3 +12,31 @@ resource "aws_ssm_parameter" "jenkins_admin_pw" {
     ManagedBy = "terraform"
   }
 }
+
+resource "aws_ssm_parameter" "argocd_admin_pw" {
+  name  = "/builder/argocd/initial-admin-password"
+  type  = "SecureString"
+  value = "placeholder"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+
+  tags = {
+    ManagedBy = "terraform"
+  }
+}
+
+resource "aws_ssm_parameter" "grafana_admin_pw" {
+  name  = "/builder/grafana/admin-password"
+  type  = "SecureString"
+  value = "placeholder"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+
+  tags = {
+    ManagedBy = "terraform"
+  }
+}

@@ -8,8 +8,11 @@ resource "aws_instance" "builder" {
   iam_instance_profile        = aws_iam_instance_profile.jenkins_ec2_ssm.name
 
   user_data = templatefile("${path.module}/user_data.sh", {
-    jenkins_values = file("${path.module}/jenkins-values.yaml")
+    jenkins_values = file("${path.module}/jenkins/jenkins-values.yaml")
     argocd_app     = file("${path.module}/argocd/hello-app-application.yaml")
+    kps_values     = file("${path.module}/monitoring/kube-prometheus-stack-values.yaml")
+    loki_values    = file("${path.module}/monitoring/loki-values.yaml")
+    alloy_values   = file("${path.module}/monitoring/alloy-values.yaml")
   })
 
   root_block_device {

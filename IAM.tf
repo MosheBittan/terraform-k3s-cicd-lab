@@ -21,9 +21,14 @@ resource "aws_iam_role" "jenkins_ec2_ssm" {
 
 data "aws_iam_policy_document" "jenkins_ssm_put" {
   statement {
-    effect    = "Allow"
-    actions   = ["ssm:PutParameter"]
-    resources = [aws_ssm_parameter.jenkins_admin_pw.arn]
+    sid     = "WriteAdminPasswords"
+    effect  = "Allow"
+    actions = ["ssm:PutParameter"]
+    resources = [
+      aws_ssm_parameter.jenkins_admin_pw.arn,
+      aws_ssm_parameter.argocd_admin_pw.arn,
+      aws_ssm_parameter.grafana_admin_pw.arn,
+    ]
   }
 
   # הרשאה חדשה: לקרוא את פרטי Docker Hub
@@ -34,6 +39,16 @@ data "aws_iam_policy_document" "jenkins_ssm_put" {
     resources = [
       "arn:aws:ssm:us-east-1:${data.aws_caller_identity.current.account_id}:parameter/builder/dockerhub/token",
       "arn:aws:ssm:us-east-1:${data.aws_caller_identity.current.account_id}:parameter/builder/dockerhub/username",
+    ]
+  }
+
+  # הרשאה חדשה: לקרוא את פרטי Github
+  statement {
+    sid     = "ReadGitHubCredentials"
+    effect  = "Allow"
+    actions = ["ssm:GetParameter"]
+    resources = [
+      "arn:aws:ssm:us-east-1:${data.aws_caller_identity.current.account_id}:parameter/builder/github/token",
     ]
   }
 }
