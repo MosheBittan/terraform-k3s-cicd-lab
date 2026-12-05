@@ -31,3 +31,7 @@ output "get_passwords" {
     grafana = "aws ssm get-parameter --name ${aws_ssm_parameter.grafana_admin_pw.name} --with-decryption --query Parameter.Value --output text --region us-east-1"
   }
 }
+
+output "show_passwords" {
+  value = "aws ssm get-parameters-by-path --path /builder --recursive --with-decryption --query \"Parameters[?contains(Name,'admin-password')].[Name,Value]\" --output table --region us-east-1"
+}

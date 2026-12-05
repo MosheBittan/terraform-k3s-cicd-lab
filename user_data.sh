@@ -113,3 +113,12 @@ aws ssm put-parameter --name /builder/grafana/admin-password \
   --type SecureString --value "$GRAFANA_PW" --overwrite \
   --region us-east-1 >/dev/null
 unset GRAFANA_PW
+
+
+# ---------- Grafana dashboard (too big for user_data, fetched from GitHub) ----------
+curl -sfL https://raw.githubusercontent.com/MosheBittan/terraform-k3s-cicd-lab/main/monitoring/dashboards/lab-overview.json \
+  -o /tmp/lab-overview.json
+kubectl create configmap lab-overview-dashboard -n monitoring \
+  --from-file=lab-overview.json=/tmp/lab-overview.json \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl label configmap lab-overview-dashboard -n monitoring grafana_dashboard=1 --overwrite
