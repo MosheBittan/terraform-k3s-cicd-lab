@@ -8,7 +8,11 @@ spec:
   source:
     repoURL: https://github.com/MosheBittan/hello-app-gitops.git
     targetRevision: main
-    path: .
+    path: charts/web-app
+    helm:
+      releaseName: hello-app
+      valueFiles:
+      - ../../apps/hello-app/values.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: hello-app
