@@ -1020,7 +1020,7 @@
           "refId": "A",
           "queryType": "range",
           "legendFormat": "{{status}}",
-          "expr": "sum by (status) (count_over_time({namespace=\"hello-app\"} != \"kube-probe\" | pattern `<_> - - [<_>] \"<_> <_> <_>\" <status> <_>` [1m]))"
+          "expr": "sum by (status) (count_over_time({namespace=\"hello-app\"} != \"kube-probe\" |= \"HTTP/\" | pattern `<_> - - [<_>] \"<_> <_> <_>\" <status> <_>` [1m]))"
         }
       ],
       "fieldConfig": {
@@ -1088,7 +1088,7 @@
           "refId": "A",
           "queryType": "range",
           "legendFormat": "{{namespace}}",
-          "expr": "sum by (namespace) (count_over_time({namespace=~\"$namespace\"} |~ \"(?i)(error|fail|exception|panic)\" [5m]))"
+          "expr": "sum by (namespace) (count_over_time({namespace=~\"$namespace\"} |~ \"(?i)(error|fail|exception|panic)\" != \"caller=metrics.go\" [5m]))"
         }
       ],
       "fieldConfig": {
@@ -1146,7 +1146,7 @@
         {
           "refId": "A",
           "queryType": "range",
-          "expr": "{namespace=~\"$namespace\"} |~ \"(?i)(error|fail|exception|panic)\""
+          "expr": "{namespace=~\"$namespace\"} |~ \"(?i)(error|fail|exception|panic)\" != \"caller=metrics.go\""
         }
       ],
       "options": {
